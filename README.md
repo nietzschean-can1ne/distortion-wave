@@ -11,15 +11,37 @@ A Fruity-WaveShaper-style distortion plugin (VST3 + CLAP) built with [nih-plug](
 - Parameters: Drive (-12..+36 dB), Output (dB), Dry/Wet (%), Mode, Oversampling. Smoothed where it matters.
 - The curve (points, plus a 512-entry table when drawn) persists in plugin state; sessions saved by earlier builds still load.
 
+## Oversampling and measured aliasing
+Oversampling is 1x/2x/4x/8x. Figures below come from `tests/dsp.rs` (`cargo test --release --test dsp -- --nocapture`). They measure the power in FFT bins that are not harmonics of the input, relative to the fundamental. Input is a 0.95-amplitude sine at about 5.9 kHz (bin 2000 of 16384, as if at 48 kHz). Odd harmonics from that fold to distinct non-harmonic bins, so any energy there is aliasing.
+
+Hard-clip preset, alias / fundamental:
+
+| Oversampling | 1x | 2x | 4x | 8x |
+|---|---|---|---|---|
+| dB | -26.4 | -38.3 | -51.2 | -62.9 |
+
+Freehand (Pencil) stroke with about 5 px of simulated hand jitter, non-harmonic energy / fundamental:
+
+| Oversampling | Raw (Smooth 0) | Smooth 0.5 (default) | Soft-clip preset, for reference |
+|---|---|---|---|
+| 4x | -42.6 dB | -52.6 dB | -73.2 dB |
+| 8x | -45.4 dB | -66.6 dB | -73.6 dB |
+
+These are single test signals, not a general guarantee. A jagged drawn curve aliases more than a smooth one, which is what the Smooth control is for.
+
 ## Build
 ```
 cargo xtask bundle nietzschean_can1ne_distortion_wave --release   # -> target/bundled/nietzschean_can1ne_distortion_wave.vst3 (+ .clap)
 cargo test --release
 ```
-Copy `nietzschean_can1ne_distortion_wave.vst3` to `C:\Program Files\Common Files\VST3\` (needs admin).
+Install on Windows: copy `nietzschean_can1ne_distortion_wave.vst3` to `C:\Program Files\Common Files\VST3\` (needs admin), then rescan plug-ins in your host.
 
-## Licensing
-VST3 export links the `vst3-sys` bindings, which are GPLv3, so **the VST3 binary is GPLv3** (this crate is GPL-3.0-or-later). The CLAP export nih-plug also produces is not encumbered that way. Ableton doesn't load CLAP today, but the export comes for free.
+## License
+GPL-3.0-or-later; full text in [`LICENSE`](LICENSE).
+
+The reason is the VST3 export, not a preference. nih-plug is ISC-licensed, but its VST3 wrapper links the `vst3-sys` bindings to Steinberg's VST3 SDK, and those bindings are GPLv3. A distributed VST3 binary built from this code is therefore a GPLv3 work, and anyone who distributes it must offer the corresponding source under the same terms.
+
+If you reuse the DSP (`src/shaper.rs`, `src/oversampling.rs`, `src/draw.rs`) in your own project, you are bound by GPLv3 as soon as you copy this code, whatever plugin format you ship. The `vst3-sys` requirement is a separate constraint that applies to any VST3 build, including one made from your own code. The CLAP export does not link those bindings, but this repository's code is GPLv3 either way. Ableton Live does not load CLAP, so the VST3 is the one that matters here.
 
 ## Verified in Ableton Live 12.3.6 (Windows)
 Screenshots in `docs/live-verification/`: plugin listed under Plug-Ins (vendor "Waveshaper"), loads on an audio track and after an Operator on a MIDI track, editor renders (diagonal, points, presets, sliders, mode/oversampling), point drag and presets change the curve, hard-clip + 24 dB drive visibly clips and a Spectrum device shows the harmonic series, Drive/Output/Dry-Wet/Mode/Oversampling appear in Live's automation chooser, and the staircase curve + parameters survive save/close/reopen of the set. A ~4 minute stress run (continuous point drags plus 1x/2x/4x/8x switching during playback, release build) caused no crash and no logged errors; audible glitches could not be judged by the automated driver.
