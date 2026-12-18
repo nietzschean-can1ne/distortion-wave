@@ -1,5 +1,7 @@
 //! nietzschean_can1ne Distortion Wave: user-drawable transfer-curve distortion with oversampling.
 
+pub mod curve_state;
+pub mod draw;
 mod editor;
 pub mod oversampling;
 pub mod shaper;
@@ -7,48 +9,9 @@ pub mod shaper;
 use nih_plug::prelude::*;
 use nih_plug_egui::EguiState;
 use oversampling::Oversampler;
-use shaper::{Mode, Point, Tables};
-use std::sync::{Arc, Mutex};
-
-/// Curve control points, persisted in plugin state. Editing republishes the lookup tables that the
-/// audio thread reads lock-free; the mutex is only ever taken by the GUI/state threads.
-pub struct CurveState {
-    points: Mutex<Vec<Point>>,
-    tables: Arc<Tables>,
-}
-
-impl CurveState {
-    fn new() -> Self {
-        let tables = Arc::new(Tables::new());
-        let points = shaper::identity();
-        tables.rebuild(&points);
-        Self { points: Mutex::new(points), tables }
-    }
-
-    pub fn points(&self) -> Vec<Point> {
-        self.points.lock().unwrap().clone()
-    }
-
-    /// Replace the curve (sanitized) and republish the tables.
-    pub fn update(&self, new_points: &[Point]) {
-        let clean = shaper::sanitize(new_points);
-        self.tables.rebuild(&clean);
-        *self.points.lock().unwrap() = clean;
-    }
-}
-
-impl<'a> nih_plug::params::persist::PersistentField<'a, Vec<Point>> for CurveState {
-    fn set(&self, new_value: Vec<Point>) {
-        self.update(&new_value);
-    }
-
-    fn map<F, R>(&self, f: F) -> R
-    where
-        F: Fn(&Vec<Point>) -> R,
-    {
-        f(&self.points.lock().unwrap())
-    }
-}
+use curve_state::CurveState;
+use shaper::{Mode, Shaper};
+use std::sync::Arc;
 
 #[derive(Enum, Clone, Copy, PartialEq, Eq)]
 pub enum ShapeMode {
@@ -123,6 +86,9 @@ impl Default for WaveshaperParams {
     }
 }
 
+/// Crossfade between the old and new curve table when an edit lands while audio is running.
+const CROSSFADE_SECONDS: f32 = 0.005;
+
 const DRY_LEN: usize = 64; // power of two > max latency
 const _: () = assert!(oversampling::latency_samples(oversampling::MAX_STAGES) < DRY_LEN);
 
@@ -133,7 +99,7 @@ struct Channel {
 
 pub struct Waveshaper {
     params: Arc<WaveshaperParams>,
-    tables: Arc<Tables>,
+    shaper: Shaper,
     channels: Vec<Channel>,
     write: usize,
     stages: usize,
@@ -142,8 +108,8 @@ pub struct Waveshaper {
 impl Default for Waveshaper {
     fn default() -> Self {
         let params = Arc::new(WaveshaperParams::default());
-        let tables = params.curve.tables.clone();
-        Self { params, tables, channels: Vec::new(), write: 0, stages: 0 }
+        let shaper = Shaper::new(params.curve.tables(), CROSSFADE_SECONDS * 44100.0);
+        Self { params, shaper, channels: Vec::new(), write: 0, stages: 0 }
     }
 }
 
@@ -191,13 +157,14 @@ impl Plugin for Waveshaper {
     fn initialize(
         &mut self,
         audio_io_layout: &AudioIOLayout,
-        _buffer_config: &BufferConfig,
+        buffer_config: &BufferConfig,
         context: &mut impl InitContext<Self>,
     ) -> bool {
         let n = audio_io_layout.main_input_channels.map_or(0, |c| c.get()) as usize;
         self.channels = (0..n).map(|_| Channel { os: Oversampler::new(), dry: [0.0; DRY_LEN] }).collect();
-        // State restore may have replaced the curve; make sure the tables match it.
-        self.tables.rebuild(&self.params.curve.points());
+        // State restore may have replaced the curve; start from exactly what is published.
+        self.shaper.set_fade_samples(CROSSFADE_SECONDS * buffer_config.sample_rate);
+        self.shaper.snap();
         let stages = self.params.oversampling.value().stages();
         self.set_stages(stages);
         context.set_latency_samples(oversampling::latency_samples(stages) as u32);
@@ -225,14 +192,16 @@ impl Plugin for Waveshaper {
             ShapeMode::Symmetric => Mode::Symmetric,
             ShapeMode::Free => Mode::Free,
         };
-        let tables = &*self.tables;
-        let shape = |v: f32| tables.shape(mode, v);
+        self.shaper.refresh();
 
         for mut frame in buffer.iter_samples() {
             let drive = util::db_to_gain(self.params.drive.smoothed.next());
             let out_gain = util::db_to_gain(self.params.output.smoothed.next());
             let mix = self.params.mix.smoothed.next();
             let w = self.write;
+            let blend = self.shaper.advance();
+            let shaper = &self.shaper;
+            let shape = |v: f32| shaper.shape(mode, blend, v);
             for (sample, ch) in frame.iter_mut().zip(self.channels.iter_mut()) {
                 ch.dry[w] = *sample;
                 let dry = ch.dry[(w + DRY_LEN - latency) & (DRY_LEN - 1)];

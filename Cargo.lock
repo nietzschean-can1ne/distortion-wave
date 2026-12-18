@@ -1033,9 +1033,12 @@ dependencies = [
 name = "nietzschean_can1ne_distortion_wave"
 version = "0.1.0"
 dependencies = [
+ "assert_no_alloc",
  "nih_plug",
  "nih_plug_egui",
  "rustfft",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

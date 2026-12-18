@@ -4,13 +4,17 @@
 //!   spline (Fritsch-Carlson / PCHIP). Unlike Catmull-Rom, it never overshoots the neighbouring
 //!   control values and keeps flat segments exactly flat, so a "hard clip" shape really clamps and
 //!   a staircase has no ringing between the steps.
-//! * [`Tables`] - the curve evaluated into lookup tables (one per [`Mode`]) stored in atomics so a
-//!   non-audio thread can republish them while the audio thread reads them lock-free.
+//!   It is one generator for the lookup table; the table, not the points, is the source of truth
+//!   (see `draw.rs` for the freehand tools).
+//! * [`Tables`] / [`Shaper`] - the table published through a seqlock so a non-audio thread can
+//!   replace it while the audio thread reads it lock-free, with a short crossfade between versions.
 
-use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::atomic::{fence, AtomicU32, Ordering};
+use std::sync::Arc;
 
 /// Lookup table resolution (segments). The table has `TABLE_SIZE + 1` entries.
 pub const TABLE_SIZE: usize = 4096;
+pub const TABLE_LEN: usize = TABLE_SIZE + 1;
 /// Minimum horizontal spacing between neighbouring control points.
 pub const MIN_X_GAP: f32 = 0.005;
 pub const MAX_POINTS: usize = 64;
@@ -113,59 +117,160 @@ impl Curve {
         y.clamp(-1.0, 1.0)
     }
 
-    /// Curve value with the bipolar mode applied.
-    pub fn eval_mode(&self, x: f32, mode: Mode) -> f32 {
-        match mode {
-            Mode::Free => self.eval(x),
-            // Measure the positive half from the origin so a curve with f(0) != 0 stays continuous
-            // (no step at zero) instead of mirroring into a discontinuity.
-            Mode::Symmetric => (self.eval(x.abs()) - self.eval(0.0)) * x.signum(),
+    /// Evaluate the spline into a lookup table (the Points tool's generator).
+    pub fn fill_table(&self, out: &mut [f32]) {
+        for (i, v) in out.iter_mut().enumerate() {
+            *v = self.eval(-1.0 + 2.0 * i as f32 / TABLE_SIZE as f32);
         }
     }
 }
 
-/// Lookup tables for both modes. Written by a non-audio thread, read lock-free by the audio thread.
-/// A read racing a write may see a mix of old and new entries for one block; harmless.
+/// Lookup table of the identity curve.
+pub fn identity_table() -> Vec<f32> {
+    (0..TABLE_LEN).map(|i| -1.0 + 2.0 * i as f32 / TABLE_SIZE as f32).collect()
+}
+
+/// Shape one sample through `table`: linear interpolation, hard-clamped to [-1,1]. Symmetric mode
+/// mirrors the positive half (odd symmetry) and measures it from the origin so a curve with
+/// f(0) != 0 stays continuous at zero (no step) instead of mirroring into a discontinuity.
+#[inline]
+pub fn shape_table(table: &[f32], mode: Mode, x: f32) -> f32 {
+    let lookup = |x: f32| {
+        let pos = (x.clamp(-1.0, 1.0) + 1.0) * (0.5 * TABLE_SIZE as f32);
+        let i = (pos as usize).min(TABLE_SIZE - 1);
+        let frac = pos - i as f32;
+        table[i] + (table[i + 1] - table[i]) * frac
+    };
+    let y = match mode {
+        Mode::Free => lookup(x),
+        Mode::Symmetric => (lookup(x.abs()) - table[TABLE_SIZE / 2]) * x.signum(),
+    };
+    y.clamp(-1.0, 1.0)
+}
+
+/// The shared copy of the curve table: written by one non-audio thread at a time, read lock-free
+/// by the audio thread. A seqlock makes every read either a complete table or a rejected one, so
+/// the audio thread never sees a half-updated curve, never blocks and never allocates.
 pub struct Tables {
-    free: Vec<AtomicU32>,
-    symmetric: Vec<AtomicU32>,
+    seq: AtomicU32,
+    data: Vec<AtomicU32>,
 }
 
 impl Tables {
     pub fn new() -> Self {
-        let make = || (0..=TABLE_SIZE).map(|i| AtomicU32::new((-1.0 + 2.0 * i as f32 / TABLE_SIZE as f32).to_bits())).collect();
-        Self { free: make(), symmetric: make() }
+        Self { seq: AtomicU32::new(0), data: identity_table().into_iter().map(|v| AtomicU32::new(v.to_bits())).collect() }
     }
 
-    /// Re-evaluate both tables from `points`. Allocates; never call from the audio thread.
-    pub fn rebuild(&self, points: &[Point]) {
-        let curve = Curve::new(points);
-        for i in 0..=TABLE_SIZE {
-            let x = -1.0 + 2.0 * i as f32 / TABLE_SIZE as f32;
-            self.free[i].store(curve.eval_mode(x, Mode::Free).to_bits(), Ordering::Relaxed);
-            self.symmetric[i].store(curve.eval_mode(x, Mode::Symmetric).to_bits(), Ordering::Relaxed);
+    /// Publish a new table. Allocation-free but must not run concurrently with itself (callers hold
+    /// the curve mutex); never needed on the audio thread.
+    pub fn publish(&self, table: &[f32]) {
+        debug_assert_eq!(table.len(), TABLE_LEN);
+        let s = self.seq.load(Ordering::Relaxed);
+        self.seq.store(s.wrapping_add(1), Ordering::Relaxed); // odd: write in progress
+        fence(Ordering::Release);
+        for (slot, v) in self.data.iter().zip(table) {
+            slot.store(v.to_bits(), Ordering::Relaxed);
         }
+        self.seq.store(s.wrapping_add(2), Ordering::Release);
     }
 
-    /// Shape one sample: table lookup with linear interpolation, hard-clamped to [-1,1].
-    #[inline]
-    pub fn shape(&self, mode: Mode, x: f32) -> f32 {
-        let table = match mode {
-            Mode::Free => &self.free,
-            Mode::Symmetric => &self.symmetric,
-        };
-        let pos = (x.clamp(-1.0, 1.0) + 1.0) * (0.5 * TABLE_SIZE as f32);
-        let i = (pos as usize).min(TABLE_SIZE - 1);
-        let frac = pos - i as f32;
-        let a = f32::from_bits(table[i].load(Ordering::Relaxed));
-        let b = f32::from_bits(table[i + 1].load(Ordering::Relaxed));
-        (a + (b - a) * frac).clamp(-1.0, 1.0)
+    /// Copy the table into `out` if it changed since version `seen` and the copy is consistent.
+    /// Wait-free; returns the new version.
+    fn read(&self, out: &mut [f32], seen: u32) -> Option<u32> {
+        let s1 = self.seq.load(Ordering::Acquire);
+        if s1 == seen || s1 & 1 == 1 {
+            return None;
+        }
+        for (o, slot) in out.iter_mut().zip(&self.data) {
+            *o = f32::from_bits(slot.load(Ordering::Relaxed));
+        }
+        fence(Ordering::Acquire);
+        (self.seq.load(Ordering::Relaxed) == s1).then_some(s1)
     }
 }
 
 impl Default for Tables {
     fn default() -> Self {
         Self::new()
+    }
+}
+
+/// Audio-thread view of [`Tables`]. Keeps private copies (allocated up front) and crossfades from
+/// the previous table to a newly published one, so an edit made while audio runs doesn't click.
+pub struct Shaper {
+    shared: Arc<Tables>,
+    seen: u32,
+    cur: Box<[f32]>,
+    next: Box<[f32]>,
+    scratch: Box<[f32]>,
+    /// Crossfade position: output = cur * (1 - fade) + next * fade; >= 1 means settled on `next`.
+    fade: f32,
+    fade_step: f32,
+}
+
+impl Shaper {
+    pub fn new(shared: Arc<Tables>, fade_samples: f32) -> Self {
+        let blank = || vec![0.0f32; TABLE_LEN].into_boxed_slice();
+        let mut s = Self { shared, seen: u32::MAX, cur: blank(), next: blank(), scratch: blank(), fade: 1.0, fade_step: 1.0 };
+        s.set_fade_samples(fade_samples);
+        s.snap();
+        s
+    }
+
+    pub fn set_fade_samples(&mut self, samples: f32) {
+        self.fade_step = 1.0 / samples.max(1.0);
+    }
+
+    /// Jump straight to the published table (no crossfade). Spins until it gets a consistent copy,
+    /// so only for initialisation, never for the audio callback.
+    pub fn snap(&mut self) {
+        loop {
+            if let Some(seq) = self.shared.read(&mut self.next, u32::MAX) {
+                self.seen = seq;
+                break;
+            }
+            std::hint::spin_loop();
+        }
+        self.fade = 1.0;
+    }
+
+    /// Pick up a newly published table, if any (once per block). Wait-free and allocation-free; a
+    /// read that races a writer is dropped and retried on the next call.
+    pub fn refresh(&mut self) -> bool {
+        let Some(seq) = self.shared.read(&mut self.scratch, self.seen) else { return false };
+        self.seen = seq;
+        if self.fade >= 1.0 {
+            std::mem::swap(&mut self.cur, &mut self.next);
+        } else {
+            // Retarget mid-fade: freeze what is currently audible as the new starting point.
+            let a = self.fade;
+            for (c, n) in self.cur.iter_mut().zip(self.next.iter()) {
+                *c += (n - *c) * a;
+            }
+        }
+        std::mem::swap(&mut self.next, &mut self.scratch);
+        self.fade = 0.0;
+        true
+    }
+
+    /// Advance the crossfade by one host sample; returns the blend factor for [`Self::shape`].
+    #[inline]
+    pub fn advance(&mut self) -> f32 {
+        if self.fade < 1.0 {
+            self.fade = (self.fade + self.fade_step).min(1.0);
+        }
+        self.fade
+    }
+
+    #[inline]
+    pub fn shape(&self, mode: Mode, blend: f32, x: f32) -> f32 {
+        let n = shape_table(&self.next, mode, x);
+        if blend >= 1.0 {
+            n
+        } else {
+            let c = shape_table(&self.cur, mode, x);
+            c + (n - c) * blend
+        }
     }
 }
 
@@ -208,27 +313,31 @@ pub mod presets {
 mod tests {
     use super::*;
 
+    fn table_of(points: &[Point]) -> Vec<f32> {
+        let mut t = vec![0.0; TABLE_LEN];
+        Curve::new(points).fill_table(&mut t);
+        t
+    }
+
     #[test]
     fn identity_is_noop() {
-        let t = Tables::new();
-        t.rebuild(&identity());
+        let t = table_of(&identity());
         for mode in [Mode::Free, Mode::Symmetric] {
             for i in -1000..=1000 {
                 let x = i as f32 / 1000.0;
-                assert!((t.shape(mode, x) - x).abs() < 1e-5, "{mode:?} x={x}");
+                assert!((shape_table(&t, mode, x) - x).abs() < 1e-5, "{mode:?} x={x}");
             }
         }
     }
 
     #[test]
     fn hard_clip_clamps() {
-        let t = Tables::new();
-        t.rebuild(&presets::get(2));
+        let t = table_of(&presets::get(2));
         for mode in [Mode::Free, Mode::Symmetric] {
-            assert!((t.shape(mode, 0.2) - 0.2).abs() < 1e-4);
+            assert!((shape_table(&t, mode, 0.2) - 0.2).abs() < 1e-4);
             for x in [0.5f32, 0.7, 1.0, 5.0] {
-                assert!((t.shape(mode, x) - 0.5).abs() < 1e-4);
-                assert!((t.shape(mode, -x) + 0.5).abs() < 1e-4);
+                assert!((shape_table(&t, mode, x) - 0.5).abs() < 1e-4);
+                assert!((shape_table(&t, mode, -x) + 0.5).abs() < 1e-4);
             }
         }
     }
@@ -251,23 +360,21 @@ mod tests {
 
     #[test]
     fn symmetric_is_continuous_at_zero_for_offset_curve() {
-        let t = Tables::new();
-        t.rebuild(&[[-1.0, -1.0], [0.4, 0.8], [1.0, 1.0]]);
-        assert!(t.shape(Mode::Symmetric, 0.0).abs() < 1e-3);
-        assert!(t.shape(Mode::Symmetric, 0.001).abs() < 0.02);
-        assert!(t.shape(Mode::Symmetric, -0.001).abs() < 0.02);
+        let t = table_of(&[[-1.0, -1.0], [0.4, 0.8], [1.0, 1.0]]);
+        assert!(shape_table(&t, Mode::Symmetric, 0.0).abs() < 1e-3);
+        assert!(shape_table(&t, Mode::Symmetric, 0.001).abs() < 0.02);
+        assert!(shape_table(&t, Mode::Symmetric, -0.001).abs() < 0.02);
     }
 
     #[test]
     fn symmetric_mirrors_positive_half() {
-        let t = Tables::new();
-        t.rebuild(&presets::get(3)); // asymmetric preset
+        let t = table_of(&presets::get(3)); // asymmetric preset
         for i in 1..100 {
             let x = i as f32 / 100.0;
-            assert!((t.shape(Mode::Symmetric, -x) + t.shape(Mode::Symmetric, x)).abs() < 1e-5);
+            assert!((shape_table(&t, Mode::Symmetric, -x) + shape_table(&t, Mode::Symmetric, x)).abs() < 1e-5);
         }
         // Free keeps the asymmetry.
-        assert!((t.shape(Mode::Free, -0.5) + t.shape(Mode::Free, 0.5)).abs() > 0.05);
+        assert!((shape_table(&t, Mode::Free, -0.5) + shape_table(&t, Mode::Free, 0.5)).abs() > 0.05);
     }
 
     #[test]
