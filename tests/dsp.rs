@@ -171,3 +171,57 @@ fn sweep_smoothing_amount() {
         println!("smooth {amt:4.2}: 8x {:6.1} dB, 4x {:6.1} dB, mean |d2| {wiggle:.2e}", alias_db(&t, 3), alias_db(&t, 2));
     }
 }
+
+/// Digital silence in must give exactly f(0) out, and f(0) must be 0 for everything the plugin can
+/// produce without the user deliberately drawing a non-zero value at x=0. `Stroke`/`Refit` cases
+/// exercise the edit paths the owner can reach; each is run through every oversampling factor and
+/// both modes (Symmetric subtracts f(0), so it must be silent for every table).
+#[test]
+fn silence_in_gives_silence_out() {
+    use nietzschean_can1ne_distortion_wave::curve_state::CurveState;
+    let centre = |c: &CurveState| c.read(|d| d.table.clone());
+    let stroke = |c: &CurveState, smooth: f32, seg: ([f32; 2], [f32; 2])| {
+        c.edit_table(|t| {
+            let mut s = Stroke::begin(t, smooth);
+            s.segment(seg.0, seg.1);
+            s.apply(t);
+        })
+    };
+    let mut cases: Vec<(String, Vec<f32>)> = Vec::new();
+    let c = CurveState::new();
+    cases.push(("fresh".into(), centre(&c)));
+    for (i, n) in presets::NAMES.iter().enumerate() {
+        c.set_points(&presets::get(i));
+        cases.push((format!("preset {n}"), centre(&c)));
+        stroke(&c, DEFAULT_SMOOTH, ([0.3, 0.2], [0.8, 0.9]));
+        cases.push((format!("{n} + positive-half stroke"), centre(&c)));
+        c.refit();
+        cases.push((format!("{n} + stroke + Refit"), centre(&c)));
+    }
+    c.set_points(&presets::get(0));
+    stroke(&c, 0.0, ([-0.9, -0.2], [-0.4, -0.8]));
+    cases.push(("negative-half stroke".into(), centre(&c)));
+    // Pencil strokes must leave f(0) alone unless smoothing reaches it; Symmetric covers any value.
+    let mut asym = vec![0.0; TABLE_LEN];
+    asym.iter_mut().enumerate().for_each(|(i, v)| *v = identity_table()[i] * 0.5 + 0.07);
+    cases.push(("deliberately offset curve".into(), asym));
+
+    for (name, t) in &cases {
+        let f0 = t[TABLE_LEN / 2];
+        for stages in 0..=3 {
+            for mode in [Mode::Free, Mode::Symmetric] {
+                let mut os = Oversampler::new();
+                os.set_stages(stages);
+                let shape = |x: f32| shape_table(t, mode, x);
+                // The filters start cleared, so allow them to fill; after that the output is constant.
+                let out: Vec<f32> = (0..400).map(|_| os.process(0.0, &shape)).collect();
+                let want = if mode == Mode::Free { f0 } else { 0.0 };
+                let err = out[200..].iter().map(|v| (v - want).abs()).fold(0.0f32, f32::max);
+                assert!(err < 1e-6, "{name} {mode:?} stages {stages}: silence gives error {err} vs f(0)={want}");
+            }
+        }
+        if name != "deliberately offset curve" {
+            assert!(f0.abs() < 1e-6, "{name}: f(0) = {f0} but nothing drew there");
+        }
+    }
+}

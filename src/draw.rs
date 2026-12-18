@@ -165,7 +165,18 @@ pub fn refit(table: &[f32]) -> Vec<Point> {
             None => break,
         }
     }
-    sel.into_iter().map(|i| [-1.0 + 2.0 * i as f32 / TABLE_SIZE as f32, table[i]]).collect()
+    let to_points = |sel: &[usize]| -> Vec<Point> {
+        sel.iter().map(|&i| [-1.0 + 2.0 * i as f32 / TABLE_SIZE as f32, table[i]]).collect()
+    };
+    // f(0) is what digital silence maps to, so the fit must not move it: the spline between knots
+    // can overshoot (measured 0.024 on a curve with f(0) = 0). Pin the centre bin if it drifted.
+    let mid = TABLE_SIZE / 2;
+    let drift = (crate::shaper::Curve::new(&crate::shaper::sanitize(&to_points(&sel))).eval(0.0) - table[mid]).abs();
+    if drift > 1e-4 && sel.len() < MAX_POINTS && !sel.contains(&mid) {
+        let pos = sel.partition_point(|&s| s < mid);
+        sel.insert(pos, mid);
+    }
+    to_points(&sel)
 }
 
 /// Reduce a table to its persisted form (every 8th sample).
