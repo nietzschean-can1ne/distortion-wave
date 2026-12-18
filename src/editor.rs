@@ -1,7 +1,7 @@
 //! egui editor: transfer-curve drawing surface plus parameter controls.
 
 use crate::draw::{self, Stroke};
-use crate::shaper::{presets, shape_table, Mode, Point, MAX_POINTS, MIN_X_GAP, TABLE_SIZE};
+use crate::shaper::{dc_offset, presets, DC_INDICATOR_THRESHOLD, shape_table, Mode, Point, MAX_POINTS, MIN_X_GAP, TABLE_SIZE};
 use crate::{Oversampling, ShapeMode, WaveshaperParams};
 use nih_plug::prelude::*;
 use nih_plug_egui::egui::{self, Color32, Pos2, Sense, Stroke as Stroke_, Vec2};
@@ -245,6 +245,16 @@ fn curve_editor(ui: &mut egui::Ui, params: &WaveshaperParams, state: &mut UiStat
 
     let line: Vec<Pos2> = (0..=256).map(|i| { let x = -1.0 + i as f32 / 128.0; to_screen([x, shape_table(&table, mode, x)]) }).collect();
     painter.add(egui::Shape::line(line, Stroke_::new(2.5, Color32::from_rgb(255, 170, 40))));
+
+    // DC indicator: what digital silence maps to (the effective f(0) the audio path uses).
+    let dc = dc_offset(&table, mode);
+    if dc.abs() > DC_INDICATOR_THRESHOLD {
+        let warn = Color32::from_rgb(255, 80, 60);
+        let c = to_screen([0.0, dc]);
+        painter.circle_filled(c, 6.0, warn);
+        painter.circle_stroke(c, 8.5, Stroke_::new(1.5, warn));
+        painter.text(c + egui::vec2(12.0, 0.0), egui::Align2::LEFT_CENTER, format!("DC {dc:+.2}"), egui::FontId::proportional(13.0), warn);
+    }
 
     if let (Tool::Line, Some(a), Some(b)) = (state.tool, state.line_start, state.prev) {
         painter.line_segment([to_screen(a), to_screen(b)], Stroke_::new(1.5, Color32::from_rgb(110, 200, 255)));

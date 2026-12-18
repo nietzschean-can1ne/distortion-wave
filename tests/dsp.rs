@@ -1,7 +1,7 @@
 use rustfft::{num_complex::Complex, FftPlanner};
 use nietzschean_can1ne_distortion_wave::oversampling::{latency_samples, Oversampler};
 use nietzschean_can1ne_distortion_wave::draw::{Stroke, DEFAULT_SMOOTH};
-use nietzschean_can1ne_distortion_wave::shaper::{identity_table, presets, shape_table, Curve, Mode, Shaper, Tables, TABLE_LEN};
+use nietzschean_can1ne_distortion_wave::shaper::{dc_offset, identity_table, presets, shape_table, Curve, Mode, Shaper, Tables, TABLE_LEN};
 use std::sync::Arc;
 
 fn table_of(points: &[[f32; 2]]) -> Vec<f32> {
@@ -225,3 +225,64 @@ fn silence_in_gives_silence_out() {
         }
     }
 }
+
+fn stroked_f0(smooth: f32, seg: ([f32; 2], [f32; 2])) -> (f32, f32, Vec<f32>) {
+    use nietzschean_can1ne_distortion_wave::curve_state::CurveState;
+    let c = CurveState::new();
+    c.edit_table(|t| {
+        let mut s = Stroke::begin(t, smooth);
+        s.segment(seg.0, seg.1);
+        s.apply(t);
+    });
+    let t = c.read(|d| d.table.clone());
+    (dc_offset(&t, Mode::Free), dc_offset(&t, Mode::Symmetric), t)
+}
+
+#[test]
+fn dc_offset_reads_f0_from_the_lut() {
+    let (free, sym, _) = stroked_f0(0.5, ([0.02, 0.6], [0.5, 0.6]));
+    assert!((free - 0.11).abs() < 0.01, "smooth 0.5: {free}");
+    assert_eq!(sym, 0.0, "Symmetric measures from the origin");
+    let (free, sym, _) = stroked_f0(1.0, ([0.02, 0.6], [0.5, 0.6]));
+    assert!((free - 0.18).abs() < 0.01, "smooth 1.0: {free}");
+    assert_eq!(sym, 0.0);
+    // A plain offset table: Free reports it, Symmetric reports the effective value (zero).
+    let t: Vec<f32> = identity_table().iter().map(|v| v * 0.5 + 0.07).collect();
+    assert!((dc_offset(&t, Mode::Free) - 0.07).abs() < 1e-6);
+    assert_eq!(dc_offset(&t, Mode::Symmetric), 0.0);
+}
+
+#[test]
+fn stroke_missing_the_smoothing_radius_leaves_f0_exactly_zero() {
+    let (free, sym, _) = stroked_f0(0.5, ([0.5, 0.0], [0.9, 0.9]));
+    assert_eq!(free, 0.0);
+    assert_eq!(sym, 0.0);
+    let (free, _, _) = stroked_f0(0.0, ([0.1, 0.5], [0.9, 0.9]));
+    assert_eq!(free, 0.0);
+}
+
+/// The indicator is display-only: the audio for a fixed input through each preset, both modes,
+/// must stay bit-identical to the value recorded before the indicator was added.
+#[test]
+fn audio_output_is_bit_identical_through_presets() {
+    let input: Vec<f32> = (0..4096).map(|n| 0.9 * (n as f32 * 0.037).sin() + 0.3 * (n as f32 * 0.31).sin()).collect();
+    let mut sums = Vec::new();
+    for i in 0..presets::NAMES.len() {
+        let t = table_of(&presets::get(i));
+        for mode in [Mode::Free, Mode::Symmetric] {
+            let mut os = Oversampler::new();
+            os.set_stages(2);
+            let shape = |x: f32| shape_table(&t, mode, x);
+            // FNV-1a over the raw f32 bits.
+            let h = input.iter().fold(0xcbf29ce484222325u64, |h, &x| {
+                os.process(x, &shape).to_bits().to_le_bytes().iter().fold(h, |h, &b| (h ^ b as u64).wrapping_mul(0x100000001b3))
+            });
+            sums.push(h);
+        }
+    }
+    assert_eq!(sums, EXPECTED_AUDIO_HASHES);
+}
+const EXPECTED_AUDIO_HASHES: [u64; 10] = [
+    0xccacb4fe9c989697, 0xa3f24d4b01174d2f, 0x043f67b26bd90212, 0x63a9b1c2ac85ed17, 0x10e17969affc1401,
+    0x77fc03bbc1e35e86, 0xa204348eaed9e0c4, 0x8dfe2ea569ad273b, 0x101f2966cd037437, 0x3048a4e988d9fa0d,
+];
