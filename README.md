@@ -1,4 +1,4 @@
-# Waveshaper
+# nietzschean_can1ne Distortion Wave
 
 A Fruity-WaveShaper-style distortion plugin (VST3 + CLAP) built with [nih-plug](https://github.com/robbert-vdh/nih-plug). The centerpiece is a user-drawable transfer curve mapping input sample value to output sample value.
 
@@ -12,10 +12,10 @@ A Fruity-WaveShaper-style distortion plugin (VST3 + CLAP) built with [nih-plug](
 
 ## Build
 ```
-cargo xtask bundle waveshaper --release   # -> target/bundled/waveshaper.vst3 (+ .clap)
+cargo xtask bundle nietzschean_can1ne_distortion_wave --release   # -> target/bundled/nietzschean_can1ne_distortion_wave.vst3 (+ .clap)
 cargo test --release
 ```
-Copy `waveshaper.vst3` to `C:\Program Files\Common Files\VST3\` (needs admin).
+Copy `nietzschean_can1ne_distortion_wave.vst3` to `C:\Program Files\Common Files\VST3\` (needs admin).
 
 ## Licensing
 VST3 export links the `vst3-sys` bindings, which are GPLv3, so **the VST3 binary is GPLv3** (this crate is GPL-3.0-or-later). The CLAP export nih-plug also produces is not encumbered that way. Ableton doesn't load CLAP today, but the export comes for free.

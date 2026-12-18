@@ -1,6 +1,6 @@
 use rustfft::{num_complex::Complex, FftPlanner};
-use waveshaper::oversampling::{latency_samples, Oversampler};
-use waveshaper::shaper::{identity, presets, Mode, Tables};
+use nietzschean_can1ne_distortion_wave::oversampling::{latency_samples, Oversampler};
+use nietzschean_can1ne_distortion_wave::shaper::{identity, presets, Mode, Tables};
 
 const N: usize = 16384;
 const FS_BIN: usize = 2000; // ~5.9 kHz at 48 kHz; odd harmonics 3,5,7.. fold to distinct non-harmonic bins
