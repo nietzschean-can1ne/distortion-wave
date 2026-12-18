@@ -1,0 +1,24 @@
+[package]
+name = "waveshaper"
+version = "0.1.0"
+edition = "2021"
+authors = ["waveshaper"]
+license = "GPL-3.0-or-later"
+description = "Fruity-WaveShaper-style distortion with a drawable transfer curve"
+
+[lib]
+crate-type = ["cdylib", "lib"]
+
+[workspace]
+members = ["xtask"]
+
+[dependencies]
+nih_plug = { git = "https://github.com/robbert-vdh/nih-plug.git", features = ["vst3", "assert_process_allocs"] }
+nih_plug_egui = { git = "https://github.com/robbert-vdh/nih-plug.git" }
+
+[dev-dependencies]
+rustfft = "6"
+
+[profile.release]
+lto = "thin"
+strip = "symbols"
