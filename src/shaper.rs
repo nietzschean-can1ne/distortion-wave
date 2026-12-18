@@ -117,7 +117,9 @@ impl Curve {
     pub fn eval_mode(&self, x: f32, mode: Mode) -> f32 {
         match mode {
             Mode::Free => self.eval(x),
-            Mode::Symmetric => self.eval(x.abs()).copysign(x),
+            // Measure the positive half from the origin so a curve with f(0) != 0 stays continuous
+            // (no step at zero) instead of mirroring into a discontinuity.
+            Mode::Symmetric => (self.eval(x.abs()) - self.eval(0.0)) * x.signum(),
         }
     }
 }
@@ -245,6 +247,15 @@ mod tests {
                 assert!(y >= lo - 1e-5 && y <= hi + 1e-5, "preset {k} x={x} y={y} not within [{lo},{hi}]");
             }
         }
+    }
+
+    #[test]
+    fn symmetric_is_continuous_at_zero_for_offset_curve() {
+        let t = Tables::new();
+        t.rebuild(&[[-1.0, -1.0], [0.4, 0.8], [1.0, 1.0]]);
+        assert!(t.shape(Mode::Symmetric, 0.0).abs() < 1e-3);
+        assert!(t.shape(Mode::Symmetric, 0.001).abs() < 0.02);
+        assert!(t.shape(Mode::Symmetric, -0.001).abs() < 0.02);
     }
 
     #[test]

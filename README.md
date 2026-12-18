@@ -19,3 +19,6 @@ Copy `waveshaper.vst3` to `C:\Program Files\Common Files\VST3\` (needs admin).
 
 ## Licensing
 VST3 export links the `vst3-sys` bindings, which are GPLv3, so **the VST3 binary is GPLv3** (this crate is GPL-3.0-or-later). The CLAP export nih-plug also produces is not encumbered that way. Ableton doesn't load CLAP today, but the export comes for free.
+
+## Verified in Ableton Live 12.3.6 (Windows)
+Screenshots in `docs/live-verification/`: plugin listed under Plug-Ins (vendor "Waveshaper"), loads on an audio track and after an Operator on a MIDI track, editor renders (diagonal, points, presets, sliders, mode/oversampling), point drag and presets change the curve, hard-clip + 24 dB drive visibly clips and a Spectrum device shows the harmonic series, Drive/Output/Dry-Wet/Mode/Oversampling appear in Live's automation chooser, and the staircase curve + parameters survive save/close/reopen of the set. A ~4 minute stress run (continuous point drags plus 1x/2x/4x/8x switching during playback, release build) caused no crash and no logged errors; audible glitches could not be judged by the automated driver.
