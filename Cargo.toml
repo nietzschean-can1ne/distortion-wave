@@ -1,10 +1,10 @@
-[package]
+﻿[package]
 name = "distortion_wave"
 version = "0.1.0"
 edition = "2021"
 authors = ["nietzschean-can1ne"]
 license = "GPL-3.0-or-later"
-description = "Fruity-WaveShaper-style distortion with a drawable transfer curve"
+description = "Drawable transfer-curve distortion plugin (VST3/CLAP, Rust/nih-plug)"
 
 [lib]
 crate-type = ["cdylib", "lib"]
