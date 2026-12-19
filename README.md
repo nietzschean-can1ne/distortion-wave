@@ -32,6 +32,18 @@ These are single test signals, not a general guarantee. A jagged drawn curve ali
 ## Downloads
 Tagged releases (`v*`) are built by GitHub Actions for Windows x86_64 and attached to the repository's Releases page as a zip (VST3 + CLAP, `LICENSE`, `README.md`) with a `.sha256` file.
 
+### macOS / Logic Pro (Audio Unit)
+Releases also include `distortion_wave-<version>-macos-arm64.zip` (Apple Silicon): `Distortion Wave.component` (AUv2), plus `distortion_wave.vst3` and `distortion_wave.clap`.
+
+```
+cp -R "Distortion Wave.component" ~/Library/Audio/Plug-Ins/Components/
+# VST3: ~/Library/Audio/Plug-Ins/VST3/   CLAP: ~/Library/Audio/Plug-Ins/CLAP/
+xattr -cr ~/Library/Audio/Plug-Ins/Components/"Distortion Wave.component"   # clear the download quarantine flag
+```
+The binaries are ad-hoc signed, not Developer ID signed or notarised, so Gatekeeper may block them until the quarantine flag is cleared as above. The `.component` embeds the CLAP; it does not need the separate `.clap`.
+
+Status: the AU passes `auval -v aufx DsWv Dwav` on a GitHub `macos-latest` runner in CI. It has not been tested inside Logic Pro on a real Mac. AU codes: type `aufx`, subtype `DsWv`, manufacturer `Dwav`. The AUv2 wrapper is built with [free-audio/clap-wrapper](https://github.com/free-audio/clap-wrapper) (pinned to v0.18.0, see `packaging/macos-au/`).
+
 ## Build
 ```
 cargo xtask bundle distortion_wave --release   # -> target/bundled/distortion_wave.vst3 (+ .clap)
