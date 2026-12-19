@@ -5,6 +5,8 @@
 #   cmake -S packaging/macos-au -B build-au -G Ninja -DDW_CLAP_BUNDLE=$PWD/target/bundled/distortion_wave.clap
 cmake_minimum_required(VERSION 3.21)
 project(distortion_wave_auv2 VERSION 0.1.0 LANGUAGES C CXX OBJC OBJCXX)
+set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
 set(DW_CLAP_BUNDLE "" CACHE PATH "Built distortion_wave.clap bundle to embed")
 if(NOT IS_DIRECTORY "${DW_CLAP_BUNDLE}")
