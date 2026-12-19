@@ -1,8 +1,8 @@
 [package]
-name = "nietzschean_can1ne_distortion_wave"
+name = "distortion_wave"
 version = "0.1.0"
 edition = "2021"
-authors = ["nietzschean_can1ne"]
+authors = ["nietzschean-can1ne"]
 license = "GPL-3.0-or-later"
 description = "Fruity-WaveShaper-style distortion with a drawable transfer curve"
 

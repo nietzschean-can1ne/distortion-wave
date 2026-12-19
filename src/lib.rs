@@ -1,4 +1,4 @@
-//! nietzschean_can1ne Distortion Wave: user-drawable transfer-curve distortion with oversampling.
+//! Distortion Wave: user-drawable transfer-curve distortion with oversampling.
 
 pub mod curve_state;
 pub mod draw;
@@ -124,9 +124,9 @@ impl Waveshaper {
 }
 
 impl Plugin for Waveshaper {
-    const NAME: &'static str = "nietzschean_can1ne Distortion Wave";
-    const VENDOR: &'static str = "nietzschean_can1ne";
-    const URL: &'static str = "";
+    const NAME: &'static str = "Distortion Wave";
+    const VENDOR: &'static str = "Distortion Wave";
+    const URL: &'static str = "https://github.com/nietzschean-can1ne/distortion-wave";
     const EMAIL: &'static str = "";
     const VERSION: &'static str = env!("CARGO_PKG_VERSION");
 

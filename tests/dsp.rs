@@ -1,7 +1,7 @@
 use rustfft::{num_complex::Complex, FftPlanner};
-use nietzschean_can1ne_distortion_wave::oversampling::{latency_samples, Oversampler};
-use nietzschean_can1ne_distortion_wave::draw::{Stroke, DEFAULT_SMOOTH};
-use nietzschean_can1ne_distortion_wave::shaper::{dc_offset, identity_table, presets, shape_table, Curve, Mode, Shaper, Tables, TABLE_LEN};
+use distortion_wave::oversampling::{latency_samples, Oversampler};
+use distortion_wave::draw::{Stroke, DEFAULT_SMOOTH};
+use distortion_wave::shaper::{dc_offset, identity_table, presets, shape_table, Curve, Mode, Shaper, Tables, TABLE_LEN};
 use std::sync::Arc;
 
 fn table_of(points: &[[f32; 2]]) -> Vec<f32> {
@@ -178,7 +178,7 @@ fn sweep_smoothing_amount() {
 /// both modes (Symmetric subtracts f(0), so it must be silent for every table).
 #[test]
 fn silence_in_gives_silence_out() {
-    use nietzschean_can1ne_distortion_wave::curve_state::CurveState;
+    use distortion_wave::curve_state::CurveState;
     let centre = |c: &CurveState| c.read(|d| d.table.clone());
     let stroke = |c: &CurveState, smooth: f32, seg: ([f32; 2], [f32; 2])| {
         c.edit_table(|t| {
@@ -227,7 +227,7 @@ fn silence_in_gives_silence_out() {
 }
 
 fn stroked_f0(smooth: f32, seg: ([f32; 2], [f32; 2])) -> (f32, f32, Vec<f32>) {
-    use nietzschean_can1ne_distortion_wave::curve_state::CurveState;
+    use distortion_wave::curve_state::CurveState;
     let c = CurveState::new();
     c.edit_table(|t| {
         let mut s = Stroke::begin(t, smooth);
