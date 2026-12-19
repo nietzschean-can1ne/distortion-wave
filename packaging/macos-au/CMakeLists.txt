@@ -13,16 +13,28 @@ if(NOT IS_DIRECTORY "${DW_CLAP_BUNDLE}")
   message(FATAL_ERROR "DW_CLAP_BUNDLE must point at the built .clap bundle directory (got '${DW_CLAP_BUNDLE}')")
 endif()
 
-# Fetch clap-wrapper's own pinned CLAP SDK and Apple AudioUnitSDK through its CPM support.
-set(CLAP_WRAPPER_DOWNLOAD_DEPENDENCIES ON CACHE BOOL "" FORCE)
-
+# Every source dependency is pinned to a full commit SHA (no tags or branches). clap-wrapper's own
+# CPM download (CLAP_WRAPPER_DOWNLOAD_DEPENDENCIES) is left off because it fetches by mutable tag.
+# SOURCE_SUBDIR points at a directory with no CMakeLists.txt so these are downloaded, not added.
 include(FetchContent)
+FetchContent_Declare(clap_sdk
+  GIT_REPOSITORY https://github.com/free-audio/clap.git
+  GIT_TAG 195b42a004144fab0b3cf95e9c067187d15365b7 # 1.2.10
+  SOURCE_SUBDIR none
+)
+FetchContent_Declare(audiounit_sdk
+  GIT_REPOSITORY https://github.com/apple/AudioUnitSDK.git
+  GIT_TAG 53a9a2008aae7fb1b0a9f093dd523b9b12f6c0d9 # AudioUnitSDK-1.1.0
+  SOURCE_SUBDIR none
+)
 FetchContent_Declare(clap_wrapper
   GIT_REPOSITORY https://github.com/free-audio/clap-wrapper.git
   GIT_TAG c3a2531a5e66572b4246fc64271e2103d0de37bb # v0.18.0
 )
+FetchContent_MakeAvailable(clap_sdk audiounit_sdk)
+set(CLAP_SDK_ROOT "${clap_sdk_SOURCE_DIR}" CACHE PATH "" FORCE)
+set(AUDIOUNIT_SDK_ROOT "${audiounit_sdk_SOURCE_DIR}" CACHE PATH "" FORCE)
 FetchContent_MakeAvailable(clap_wrapper)
-
 # AU identity. Type aufx = effect. Manufacturer must contain an uppercase letter (Apple rule).
 set(DW_AU_TYPE "aufx")
 set(DW_AU_SUBTYPE "DsWv")
