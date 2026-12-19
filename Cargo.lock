@@ -492,6 +492,18 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "bd0c93bb4b0c6d9b77f4435b0ae98c24d17f1c45b2ff844c6151a07256ca923b"
 
 [[package]]
+name = "distortion_wave"
+version = "0.1.0"
+dependencies = [
+ "assert_no_alloc",
+ "nih_plug",
+ "nih_plug_egui",
+ "rustfft",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "dlib"
 version = "0.5.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1027,18 +1039,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ee6cda3051665f1fb8d9e08fc35c96d5a244fb1be711a03b71118828afc9a873"
 dependencies = [
  "jni-sys 0.3.1",
-]
-
-[[package]]
-name = "nietzschean_can1ne_distortion_wave"
-version = "0.1.0"
-dependencies = [
- "assert_no_alloc",
- "nih_plug",
- "nih_plug_egui",
- "rustfft",
- "serde",
- "serde_json",
 ]
 
 [[package]]

@@ -10,7 +10,7 @@ permissions:
   contents: read
 
 env:
-  PLUGIN: nietzschean_can1ne_distortion_wave
+  PLUGIN: distortion_wave
 
 jobs:
   build:

@@ -1,4 +1,4 @@
-# nietzschean_can1ne Distortion Wave
+# Distortion Wave
 
 A Fruity-WaveShaper-style distortion plugin (VST3 + CLAP) built with [nih-plug](https://github.com/robbert-vdh/nih-plug). The centerpiece is a user-drawable transfer curve mapping input sample value to output sample value.
 
@@ -34,10 +34,10 @@ Tagged releases (`v*`) are built by GitHub Actions for Windows x86_64 and attach
 
 ## Build
 ```
-cargo xtask bundle nietzschean_can1ne_distortion_wave --release   # -> target/bundled/nietzschean_can1ne_distortion_wave.vst3 (+ .clap)
+cargo xtask bundle distortion_wave --release   # -> target/bundled/distortion_wave.vst3 (+ .clap)
 cargo test --release
 ```
-Install on Windows: copy `nietzschean_can1ne_distortion_wave.vst3` to `C:\Program Files\Common Files\VST3\` (needs admin), then rescan plug-ins in your host.
+Install on Windows: copy `distortion_wave.vst3` to `C:\Program Files\Common Files\VST3\` (needs admin), then rescan plug-ins in your host.
 
 ## License
 GPL-3.0-or-later; full text in [`LICENSE`](LICENSE).
