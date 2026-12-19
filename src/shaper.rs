@@ -148,6 +148,15 @@ pub fn shape_table(table: &[f32], mode: Mode, x: f32) -> f32 {
     y.clamp(-1.0, 1.0)
 }
 
+/// Below this the editor shows no DC indicator (drawing noise).
+pub const DC_INDICATOR_THRESHOLD: f32 = 1e-3;
+
+/// What digital silence maps to: the value the audio path actually emits for input 0. Display only.
+/// In Symmetric mode the shaper measures from the origin, so this is always 0.
+pub fn dc_offset(table: &[f32], mode: Mode) -> f32 {
+    shape_table(table, mode, 0.0)
+}
+
 /// The shared copy of the curve table: written by one non-audio thread at a time, read lock-free
 /// by the audio thread. A seqlock makes every read either a complete table or a rejected one, so
 /// the audio thread never sees a half-updated curve, never blocks and never allocates.

@@ -29,6 +29,9 @@ Freehand (Pencil) stroke with about 5 px of simulated hand jitter, non-harmonic 
 
 These are single test signals, not a general guarantee. A jagged drawn curve aliases more than a smooth one, which is what the Smooth control is for.
 
+## Downloads
+Tagged releases (`v*`) are built by GitHub Actions for Windows x86_64 and attached to the repository's Releases page as a zip (VST3 + CLAP, `LICENSE`, `README.md`) with a `.sha256` file.
+
 ## Build
 ```
 cargo xtask bundle nietzschean_can1ne_distortion_wave --release   # -> target/bundled/nietzschean_can1ne_distortion_wave.vst3 (+ .clap)
