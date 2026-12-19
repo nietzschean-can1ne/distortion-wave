@@ -1,4 +1,4 @@
-use rustfft::{num_complex::Complex, FftPlanner};
+﻿use rustfft::{num_complex::Complex, FftPlanner};
 use distortion_wave::oversampling::{latency_samples, Oversampler};
 use distortion_wave::draw::{Stroke, DEFAULT_SMOOTH};
 use distortion_wave::shaper::{dc_offset, identity_table, presets, shape_table, Curve, Mode, Shaper, Tables, TABLE_LEN};
@@ -263,7 +263,10 @@ fn stroke_missing_the_smoothing_radius_leaves_f0_exactly_zero() {
 
 /// The indicator is display-only: the audio for a fixed input through each preset, both modes,
 /// must stay bit-identical to the value recorded before the indicator was added.
+/// The hashes were recorded on x86_64. Other architectures may legitimately differ in the last
+/// bit (FMA contraction, libm `sin` in the test input), so this guard only runs there.
 #[test]
+#[cfg(target_arch = "x86_64")]
 fn audio_output_is_bit_identical_through_presets() {
     let input: Vec<f32> = (0..4096).map(|n| 0.9 * (n as f32 * 0.037).sin() + 0.3 * (n as f32 * 0.31).sin()).collect();
     let mut sums = Vec::new();
@@ -282,6 +285,7 @@ fn audio_output_is_bit_identical_through_presets() {
     }
     assert_eq!(sums, EXPECTED_AUDIO_HASHES);
 }
+#[cfg(target_arch = "x86_64")]
 const EXPECTED_AUDIO_HASHES: [u64; 10] = [
     0xccacb4fe9c989697, 0xa3f24d4b01174d2f, 0x043f67b26bd90212, 0x63a9b1c2ac85ed17, 0x10e17969affc1401,
     0x77fc03bbc1e35e86, 0xa204348eaed9e0c4, 0x8dfe2ea569ad273b, 0x101f2966cd037437, 0x3048a4e988d9fa0d,
