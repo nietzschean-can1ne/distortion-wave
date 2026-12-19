@@ -1,10 +1,10 @@
-# Wraps the already-built distortion_wave.clap as an AUv2 (.component) with free-audio/clap-wrapper.
+﻿# Wraps the already-built distortion_wave.clap as an AUv2 (.component) with free-audio/clap-wrapper.
 # The CLAP is copied *into* the component (Contents/PlugIns/Distortion Wave.clap), so users do not
 # install a separate .clap. macOS only; driven by .github/workflows/release.yml.
 #
 #   cmake -S packaging/macos-au -B build-au -G Ninja -DDW_CLAP_BUNDLE=$PWD/target/bundled/distortion_wave.clap
 cmake_minimum_required(VERSION 3.21)
-project(distortion_wave_auv2 VERSION 0.1.0 LANGUAGES C CXX)
+project(distortion_wave_auv2 VERSION 0.1.0 LANGUAGES C CXX OBJC OBJCXX)
 
 set(DW_CLAP_BUNDLE "" CACHE PATH "Built distortion_wave.clap bundle to embed")
 if(NOT IS_DIRECTORY "${DW_CLAP_BUNDLE}")
